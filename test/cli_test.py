@@ -147,6 +147,7 @@ def run(tmp):
         check("deleting a link leaves its target", not call("delete_path", path="o-link")[1] and os.path.exists(outside + "/o.txt"))
 
         # Commands
+        check("commands can use the network", "reached" in sh(f"curl -s -m 5 {R.BASE}/healthz >/dev/null && echo reached || echo blocked")[0])
         text, err = sh("echo hello; pwd; exit 3")
         check("command output and exit code", err and "hello" in text and proj in text and "exit code 3" in text, text)
         text, _ = sh(f"cat {home}/.ssh/id_rsa {home}/code/other/x.txt {outside}/o.txt {home}/.local/share/codebridge/login.json {home}/.gitconfig .env o-link 2>&1; env; ls -la {home} / /run")
@@ -235,7 +236,7 @@ def run(tmp):
         os.mkdir(proj + "/junk")
         (text, err), _ = ask(b"n\n")
         check("typing ahead doesn't approve", err and os.path.exists(proj + "/junk"))
-        check("--no-network", sh("cat /proc/net/route | wc -l")[0].split("\n")[1].strip() in ("0", "1"))
+        check("--no-network", "blocked" in sh(f"curl -s -m 5 {R.BASE}/healthz >/dev/null && echo reached || echo blocked")[0])
 
         # Removal
         page = alice.go("GET", "/account")[2]

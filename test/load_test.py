@@ -94,7 +94,14 @@ def caller(port, k, go, q):
 
 
 def rss(pid):
-    return int([l for l in open(f"/proc/{pid}/status") if l.startswith("VmRSS")][0].split()[1]) / 1024
+    return int(subprocess.check_output(["ps", "-o", "rss=", "-p", str(pid)])) / 1024
+
+
+def cpu_seconds(pid):
+    total = 0
+    for part in subprocess.check_output(["ps", "-o", "time=", "-p", str(pid)], text=True).strip().replace("-", ":").split(":"):
+        total = total * 60 + float(part)
+    return total
 
 
 if __name__ == "__main__":
@@ -110,7 +117,7 @@ if __name__ == "__main__":
         db.commit(), db.close()
         log = open(d + "/log", "w+")
         relay = subprocess.Popen([RELAY, "serve"], env=env, stdout=log, stderr=log)
-        procs = []
+        procs, stop = [], mp.Event()
         try:
             while True:
                 try:
@@ -119,24 +126,23 @@ if __name__ == "__main__":
                 except OSError:
                     time.sleep(0.05)
             base = rss(relay.pid)
-            ready, stop, go, q = mp.Semaphore(0), mp.Event(), mp.Event(), mp.Queue()
+            ready, go, q = mp.Semaphore(0), mp.Event(), mp.Queue()
             t = time.time()
             half = N // 2
             procs = [mp.Process(target=pcs, args=(port, 0, half, ready, stop)), mp.Process(target=pcs, args=(port, half, N - half, ready, stop))]
-            callers = [mp.Process(target=caller, args=(port, k, go, q)) for k in range(CALLERS)]
+            callers = [mp.Process(target=caller, args=(port, k, go, q), daemon=True) for k in range(CALLERS)]
             [p.start() for p in procs + callers]
             for i in range(N):
                 assert ready.acquire(timeout=60), f"only {i} connected"
             print(f"{N} PCs connected in {time.time() - t:.1f}s")
             print(f"memory: {base:.0f} MB empty, {rss(relay.pid):.0f} MB with {N} connected")
-            cpu0 = os.times(), open(f"/proc/{relay.pid}/stat").read().split()
+            cpu0 = cpu_seconds(relay.pid)
             go.set()
             res = [q.get(timeout=SECS + 60) for _ in callers]
-            cpu1 = open(f"/proc/{relay.pid}/stat").read().split()
+            cpu = cpu_seconds(relay.pid) - cpu0
             lat = sorted(x for r in res for x in r[0])
-            ticks = int(cpu1[13]) + int(cpu1[14]) - int(cpu0[1][13]) - int(cpu0[1][14])
             print(f"{len(lat) / SECS:.0f} tool calls/s, half under {lat[len(lat) // 2] * 1000:.1f} ms, 99% under {lat[len(lat) * 99 // 100] * 1000:.1f} ms")
-            print(f"wrong or failed answers: {sum(r[1] for r in res)} of {len(lat)}; queue full {sum(r[2] for r in res)} times; relay used {ticks / os.sysconf('SC_CLK_TCK') / SECS:.1f} CPU cores")
+            print(f"wrong or failed answers: {sum(r[1] for r in res)} of {len(lat)}; queue full {sum(r[2] for r in res)} times; relay used {cpu / SECS:.1f} CPU cores")
             print(f"memory after: {rss(relay.pid):.0f} MB; relay still running: {relay.poll() is None}")
         finally:
             stop.set()
