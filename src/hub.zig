@@ -339,8 +339,9 @@ pub const Client = struct {
 
     pub fn init(conn: *websocket.Conn, ctx: *const Context) !Client {
         const hub = ctx.hub;
-        // A stuck PC must not hold up a server thread for long.
-        setTimeout(conn.stream.socket.handle);
+        // Room for most messages, so that sending one rarely has to wait for the PC.
+        const buffer: c_int = 256 * 1024;
+        _ = std.c.setsockopt(conn.stream.socket.handle, std.posix.SOL.SOCKET, std.posix.SO.SNDBUF, &buffer, @sizeOf(c_int));
 
         const user_id = try hub.gpa.dupe(u8, ctx.user_id);
         errdefer hub.gpa.free(user_id);

@@ -51,7 +51,8 @@ class Browser:
 class PC:
     """Minimal WebSocket client standing in for the CLI."""
 
-    def __init__(self, token, handler=None):
+    def __init__(self, token, handler=None, pause=0):
+        self.pause = pause  # how long to leave arriving data unread
         self.s = socket.create_connection(("127.0.0.1", PORT), timeout=70)
         key = base64.b64encode(os.urandom(16)).decode()
         self.s.sendall(f"GET /connect HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: {key}\r\nAuthorization: Bearer {token}\r\n\r\n".encode())
@@ -78,6 +79,7 @@ class PC:
         return out
 
     def loop(self):
+        time.sleep(self.pause)
         try:
             while True:
                 b0, b1 = self.need(2)
@@ -287,7 +289,23 @@ def run(data, invites, env):
     text, err = call(a_tok)
     check("PC dying mid-call is reported at once", err and "disconnected" in text and time.time() - t0 < 5, text)
 
+    slow = PC(a_dev, lambda pc, m: pc.reply(m, str(len(m["args"]["content"]))), pause=2)
+    text, err = call(a_tok, "write_file", {"path": "a", "content": "x" * 3_000_000})
+    check("a big message waits for a slow PC", text == "3000000", text)
+    rude = PC(a_dev, pause=3600)
+    rude.s.settimeout(3)
+    try:
+        for _ in range(400):
+            rude.s.sendall(b"\x89\x80\0\0\0\0" * 10_000)
+    except OSError:
+        pass
+    check("a PC that floods and never reads can't stop the relay", http_req("GET", "/healthz")[0] == 200)
+    rude.s.close()
+
     a1 = PC(a_dev, lambda pc, m: pc.reply(m, "first"))
+    while call(a_tok)[0] != "first":  # a connection counts a moment after it is accepted
+        time.sleep(0.01)
+    a1.seen.clear()
     a2 = PC(a_dev, lambda pc, m: pc.reply(m, "second"))
     check("newest connection wins", a1.closed.wait(5) and a1.seen == [{"type": "replaced"}] and call(a_tok)[0] == "second", a1.seen)
     for _ in range(40):

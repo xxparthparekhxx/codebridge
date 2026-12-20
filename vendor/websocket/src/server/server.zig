@@ -1418,7 +1418,7 @@ pub const Conn = struct {
             .{ .len = reason.len, .base = reason.ptr },
         };
 
-        try writeAllIOVec(self, &vec);
+        try writeAllIOVec(self, &vec, false);
     }
 
     pub fn writeFrame(self: *Conn, op_code: OpCode, data: []const u8) !void {
@@ -1451,43 +1451,56 @@ pub const Conn = struct {
         var buf: [10]u8 = undefined;
         const header = proto.writeFrameHeader(&buf, op_code, payload.len, compressed);
 
-        if (payload.len == 0) {
-            const io = self.io;
-            var writer = self.stream.writer(io, &.{});
-
-            // no body, just write the header
-            self.lock.lockUncancelable(io);
-            defer self.lock.unlock(io);
-            return writer.interface.writeAll(header);
-        }
-
+        // Codebridge patch: everything goes through writeAllIOVec. The std.Io writer panics when a socket's buffer is full.
         var vec = [2]posix.iovec_const{
             .{ .len = header.len, .base = header.ptr },
             .{ .len = payload.len, .base = payload.ptr },
         };
-
-        return self.writeAllIOVec(&vec);
+        // Only messages are worth waiting for. A client that doesn't even read its pongs is dropped.
+        const wait = op_code == .text or op_code == .binary;
+        return self.writeAllIOVec(vec[0..if (payload.len == 0) 1 else 2], wait);
     }
 
     pub fn writeFramed(self: *Conn, data: []const u8) !void {
-        const io = self.io;
-        var writer = self.stream.writer(io, &.{});
-        self.lock.lockUncancelable(io);
-        defer self.lock.unlock(io);
-
-        try writer.interface.writeAll(data);
+        var vec = [1]posix.iovec_const{.{ .len = data.len, .base = data.ptr }};
+        return self.writeAllIOVec(&vec, false);
     }
 
-    fn writeAllIOVec(self: *Conn, vec: []posix.iovec_const) !void {
+    /// How many threads are waiting for slow clients. Capped, so that they can't use up the thread pool.
+    var slow_writes: std.atomic.Value(u32) = .init(0);
+    const max_slow_writes = 12;
+    const max_write_ms = 20_000;
+
+    /// Codebridge patch: the socket doesn't block, so a message larger than its buffer needs to wait for room.
+    fn writeAllIOVec(self: *Conn, vec: []posix.iovec_const, wait: bool) !void {
         const io = self.io;
         const socket = self.stream.socket.handle;
 
         self.lock.lockUncancelable(io);
         defer self.lock.unlock(io);
 
+        var deadline: ?i64 = null;
+        defer if (deadline != null) {
+            _ = slow_writes.fetchSub(1, .monotonic);
+        };
         var i: usize = 0;
         while (true) {
-            var n = try posix.writev(socket, vec[i..]);
+            var n = posix.writev(socket, vec[i..]) catch |err| {
+                if (err != error.WouldBlock or !wait) return err;
+                const now = Io.Timestamp.now(io, .awake).toMilliseconds();
+                if (deadline == null) {
+                    if (slow_writes.fetchAdd(1, .monotonic) >= max_slow_writes) {
+                        _ = slow_writes.fetchSub(1, .monotonic);
+                        return err;
+                    }
+                    deadline = now + max_write_ms;
+                }
+                const left = deadline.? - now;
+                if (left <= 0) return err;
+                var pfd = [_]std.posix.pollfd{.{ .fd = socket, .events = std.posix.POLL.OUT, .revents = 0 }};
+                _ = std.posix.poll(&pfd, @intCast(left)) catch return err;
+                continue;
+            };
             while (n >= vec[i].len) {
                 n -= vec[i].len;
                 i += 1;
