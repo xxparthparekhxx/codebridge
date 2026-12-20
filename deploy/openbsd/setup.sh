@@ -11,19 +11,20 @@ cd "$(dirname "$0")"
 add_user() {
     id "$1" >/dev/null 2>&1 && return
     groupadd "$1"
-    useradd -g "$1" -d /var/empty -s /sbin/nologin -c "$2" -L "$1" "$1"
+    useradd -g "$1" -d /var/empty -s /sbin/nologin -c "$2" -L "${1#_}" "$1"
 }
 
 # 30,000 computers take one open file each in the relay and one in cloudflared, plus one per call.
-cat > /etc/login.conf.d/_codebridge <<'EOF'
-_codebridge:\
+# rc.d uses the limits that have the same name as the service.
+cat > /etc/login.conf.d/codebridge <<'EOF'
+codebridge:\
 	:openfiles-cur=70000:\
 	:openfiles-max=70000:\
 	:datasize=infinity:\
 	:stacksize-cur=8M:\
 	:tc=daemon:
 EOF
-sed 's/^_codebridge:/_cloudflared:/' /etc/login.conf.d/_codebridge > /etc/login.conf.d/_cloudflared
+sed 's/^codebridge:/cloudflared:/' /etc/login.conf.d/codebridge > /etc/login.conf.d/cloudflared
 cat > /etc/sysctl.conf <<'EOF'
 kern.maxfiles=200000
 kern.somaxconn=16384
@@ -109,3 +110,4 @@ grep -q codebridge-nightly /etc/daily.local 2>/dev/null || echo '/usr/local/libe
 rcctl enable codebridge cloudflared
 rcctl restart codebridge
 rcctl restart cloudflared
+for s in codebridge cloudflared; do [ "$(rcctl get $s class)" = $s ] || echo "WARNING: $s runs without its own limits"; done

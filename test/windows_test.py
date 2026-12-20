@@ -128,7 +128,7 @@ def main(tmp):
     check("project_info explains PowerShell", not err and "PowerShell" in text and "app.js" in text, text)
     check("read", "2| const b = 2;" in read("app.js")[0])
     check("read with a Windows path", "const a" in read(proj + "\\app.js")[0] and "const a" in read(".\\APP.JS")[0])
-    for p in ("..\\..\\..\\outside\\o.txt", outside + "\\o.txt", "out\\o.txt", "out/o.txt", ".env", ".ENV", ".env.", ".env ", ".env::$DATA", "ENV~1", "C:app.js", "\\\\?\\" + outside + "\\o.txt", "\\\\localhost\\c$\\Windows\\win.ini", "NUL", "con.txt", "C:\\Windows\\win.ini"):
+    for p in ("..\\..\\..\\outside\\o.txt", outside + "\\o.txt", "out\\o.txt", "out/o.txt", ".env", ".ENV", ".env.", ".env ", ".env::$DATA", "ENV~1", "C:..\\..\\..\\outside\\o.txt", "\\\\?\\" + outside + "\\o.txt", "\\\\localhost\\c$\\Windows\\win.ini", "NUL", "con.txt", "C:\\Windows\\win.ini"):
         text, err = read(p)
         check(f"can't read {p}", err and not re.search("OUTSIDE|ENVSECRET|fonts", text), text)
     for p in ("..\\x", "out\\x.txt", ".git\\hooks\\pre-commit", ".GIT\\config", "git~1\\config", ".env", "a.txt:hidden", "x.", "\\x.txt"):
