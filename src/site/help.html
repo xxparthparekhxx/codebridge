@@ -1,0 +1,74 @@
+<main class="wrap text">
+<h1>Help</h1>
+<p>Your link for every chat app is <code>@URL@/mcp</code>. You add it once, on the web version of the app. Keep <code>codebridge start</code> running while you chat.</p>
+
+<h2 id="chatgpt">ChatGPT</h2>
+<ol>
+<li>On a computer, open <a href="https://chatgpt.com/plugins">chatgpt.com/plugins</a>.</li>
+<li>Select the plus button, then <b>Add custom MCP server</b>.</li>
+<li>Name it Codebridge and enter <code>@URL@/mcp</code>. If it asks about sign-in, choose OAuth.</li>
+<li>Accept the warning about custom servers and select <b>Create as a plugin</b>.</li>
+<li>Sign in to Codebridge and select <b>Allow</b>.</li>
+<li>Install the plugin, start a new chat, type <code>@</code> and pick Codebridge.</li>
+</ol>
+<p>I use this myself, and it has worked on free accounts. OpenAI’s <a href="https://help.openai.com/en/articles/12584461-developer-mode-apps-and-full-mcp-connectors-in-chatgpt-beta">help page</a> only lists business and school plans, though, and they move this setting around. If you can’t find it on your account, try Claude.</p>
+
+<h2 id="claude">Claude</h2>
+<ol>
+<li>Open <a href="https://claude.ai/customize/connectors">claude.ai/customize/connectors</a>.</li>
+<li>Select <b>Add</b>, then <b>Add custom connector</b>.</li>
+<li>Enter <code>@URL@/mcp</code>, continue, and select <b>Add</b>.</li>
+<li>Select <b>Connect</b>, sign in to Codebridge and select <b>Allow</b>.</li>
+<li>In a chat, select the plus button and switch Codebridge on.</li>
+</ol>
+<p>The free plan allows one custom connector, so remove any other one first.</p>
+
+<h2 id="gemini">Gemini</h2>
+<ol>
+<li>On a computer, open <a href="https://gemini.google.com">gemini.google.com</a>, then <b>Settings</b> and <b>Connected Apps</b>. It may be under <b>Personal Intelligence</b>.</li>
+<li>Under <b>Custom apps</b>, enter <code>@URL@/mcp</code> and select <b>Next</b>.</li>
+<li>Sign in to Codebridge and select <b>Allow</b>.</li>
+</ol>
+<p>Google <a href="https://support.google.com/gemini/answer/17209137">only offers this</a> to adults in the US, in English, with a personal account. If you don’t see it, use ChatGPT or Claude.</p>
+
+<h2 id="commands">Codebridge commands</h2>
+<pre><code>codebridge start [folder]     connect a folder
+codebridge login              link this computer
+codebridge logout             forget the login on this computer</code></pre>
+<p>Options for <code>start</code>:</p>
+<ul>
+<li><code>--no-network</code> stops commands from using the internet (Linux and Mac).</li>
+<li><code>--allow-secrets</code> lets the chat see files like <code>.env</code>.</li>
+<li><code>--readable folder</code> lets commands read another folder.</li>
+</ul>
+
+<h2 id="problems">When something doesn’t work</h2>
+<h3>The chat says your computer is not connected</h3>
+<p>Run <code>codebridge start</code> in your project folder and leave that terminal open. Only one folder can be connected at a time, so starting a second one stops the first.</p>
+<h3>The chat doesn’t use Codebridge</h3>
+<p>Switch it on for that chat, and say “use Codebridge” in your message.</p>
+<h3 id="sandbox">It asks before every command on Linux</h3>
+<p>The sandbox needs a program called bubblewrap. Install it, then start Codebridge again:</p>
+<pre><code>sudo apt install bubblewrap      # Ubuntu, Debian, Mint
+sudo dnf install bubblewrap      # Fedora
+sudo pacman -S bubblewrap        # Arch</code></pre>
+<p>Ubuntu 24.04 and newer also block it by default. This lets only bubblewrap through:</p>
+<pre><code>sudo tee /etc/apparmor.d/bwrap &lt;&lt;'EOF'
+abi &lt;abi/4.0&gt;,
+include &lt;tunables/global&gt;
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+}
+EOF
+sudo apparmor_parser -r /etc/apparmor.d/bwrap</code></pre>
+<h3>You want a file back</h3>
+<p>When the chat edits or deletes a file, Codebridge copies it first and keeps the copy for 7 days. Files changed by a command aren’t covered, so commit to git often. Look in <code>~/.local/share/codebridge/backups</code>, or <code>%LOCALAPPDATA%\codebridge\backups</code> on Windows.</p>
+<h3>You forgot your password</h3>
+<p>I don’t ask for your email, so I can’t reset it. Make a new account and link your computer again. Your project files aren’t affected.</p>
+<h3>Something else</h3>
+<p><a href="https://github.com/xxparthparekhxx/codebridge/issues">Open an issue on GitHub</a>.</p>
+
+<h2 id="uninstall">Remove it</h2>
+<p>Delete the program and its folder, remove the connector in your chat app, and delete your account on the <a href="/account">account page</a>.</p>
+<pre><code>rm -rf ~/.local/bin/codebridge ~/.local/share/codebridge</code></pre>
+</main>

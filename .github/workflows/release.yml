@@ -1,0 +1,17 @@
+name: Release
+on:
+  push: { tags: ["v*"] }
+permissions: { contents: read }
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+  release:
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v5
+      - run: sh tools/get-zig.sh
+      - run: sh tools/build-release.sh
+      - run: gh release create "$GITHUB_REF_NAME" --title "Codebridge $GITHUB_REF_NAME" --notes-file CHANGES.md out/*
+        env: { GH_TOKEN: "${{ github.token }}" }

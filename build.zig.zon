@@ -1,0 +1,10 @@
+.{
+    .name = .codebridge,
+    .version = "0.1.0",
+    .minimum_zig_version = "0.16.0",
+    .fingerprint = 0xf15fa4ff24b9549,
+    .dependencies = .{
+        .httpz = .{ .path = "vendor/httpz" }, // commit 4fb2e7b plus the "Codebridge patch" parts in src/worker.zig
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "src", "vendor", "LICENSE" },
+}

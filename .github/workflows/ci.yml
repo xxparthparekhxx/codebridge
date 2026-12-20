@@ -1,0 +1,34 @@
+name: Tests
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_call:
+permissions: { contents: read }
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: sh tools/get-zig.sh
+      - name: Let bubblewrap make sandboxes
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq bubblewrap
+          printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile bwrap /usr/bin/bwrap flags=(unconfined) {\n  userns,\n}\n' | sudo tee /etc/apparmor.d/bwrap
+          sudo apparmor_parser -r /etc/apparmor.d/bwrap
+      - run: VERBOSE=1 test/run.sh
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - run: sh tools/get-zig.sh
+      - run: VERBOSE=1 test/run.sh
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v5
+      - run: sh tools/get-zig.sh
+        shell: bash
+      - run: .toolchain/zig build cli test-cli
+        shell: bash
+      - run: pip install -q pywinpty
+      - run: python test/windows_test.py zig-out/bin/codebridge.exe

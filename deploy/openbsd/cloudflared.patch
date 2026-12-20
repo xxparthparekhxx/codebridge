@@ -1,0 +1,178 @@
+diff --git a/cmd/cloudflared/generic_service.go b/cmd/cloudflared/generic_service.go
+index bd49d2b..4b564bb 100644
+--- a/cmd/cloudflared/generic_service.go
++++ b/cmd/cloudflared/generic_service.go
+@@ -38,3 +38,7 @@ func installGenericService(c *cli.Context) error {
+ func uninstallGenericService(c *cli.Context) error {
+ 	return fmt.Errorf("service uninstallation is not supported on this operating system")
+ }
++
++func createTokenFile(path string) error {
++	return createTokenFileUnix(path)
++}
+diff --git a/diagnostic/network/collector_unix.go b/diagnostic/network/collector_unix.go
+index 2db2d26..5f49d92 100644
+--- a/diagnostic/network/collector_unix.go
++++ b/diagnostic/network/collector_unix.go
+@@ -1,4 +1,4 @@
+-//go:build darwin || linux
++//go:build darwin || linux || openbsd
+ 
+ package diagnostic
+ 
+diff --git a/diagnostic/system_collector_openbsd.go b/diagnostic/system_collector_openbsd.go
+new file mode 100644
+index 0000000..a51a8ef
+--- /dev/null
++++ b/diagnostic/system_collector_openbsd.go
+@@ -0,0 +1,150 @@
++//go:build openbsd
++
++package diagnostic
++
++import (
++	"context"
++	"fmt"
++	"os/exec"
++	"runtime"
++	"strconv"
++	"strings"
++)
++
++type SystemCollectorImpl struct {
++	version string
++}
++
++func NewSystemCollectorImpl(
++	version string,
++) *SystemCollectorImpl {
++	return &SystemCollectorImpl{
++		version,
++	}
++}
++
++func (collector *SystemCollectorImpl) Collect(ctx context.Context) (*SystemInformation, error) {
++	memoryInfo, memoryInfoRaw, memoryInfoErr := collectMemoryInformation(ctx)
++	fdInfo, fdInfoRaw, fdInfoErr := collectFileDescriptorInformation(ctx)
++	disks, disksRaw, diskErr := collectDiskVolumeInformationUnix(ctx)
++	osInfo, osInfoRaw, osInfoErr := collectOSInformationUnix(ctx)
++
++	var memoryMaximum, memoryCurrent, fileDescriptorMaximum, fileDescriptorCurrent uint64
++	var osSystem, name, osVersion, osRelease, architecture string
++	gerror := SystemInformationGeneralError{}
++
++	if memoryInfoErr != nil {
++		gerror.MemoryInformationError = SystemInformationError{
++			Err:     memoryInfoErr,
++			RawInfo: memoryInfoRaw,
++		}
++	} else {
++		memoryMaximum = memoryInfo.MemoryMaximum
++		memoryCurrent = memoryInfo.MemoryCurrent
++	}
++
++	if fdInfoErr != nil {
++		gerror.FileDescriptorsInformationError = SystemInformationError{
++			Err:     fdInfoErr,
++			RawInfo: fdInfoRaw,
++		}
++	} else {
++		fileDescriptorMaximum = fdInfo.FileDescriptorMaximum
++		fileDescriptorCurrent = fdInfo.FileDescriptorCurrent
++	}
++
++	if diskErr != nil {
++		gerror.DiskVolumeInformationError = SystemInformationError{
++			Err:     diskErr,
++			RawInfo: disksRaw,
++		}
++	}
++
++	if osInfoErr != nil {
++		gerror.OperatingSystemInformationError = SystemInformationError{
++			Err:     osInfoErr,
++			RawInfo: osInfoRaw,
++		}
++	} else {
++		osSystem = osInfo.OsSystem
++		name = osInfo.Name
++		osVersion = osInfo.OsVersion
++		osRelease = osInfo.OsRelease
++		architecture = osInfo.Architecture
++	}
++
++	cloudflaredVersion := collector.version
++	info := NewSystemInformation(
++		memoryMaximum,
++		memoryCurrent,
++		fileDescriptorMaximum,
++		fileDescriptorCurrent,
++		osSystem,
++		name,
++		osVersion,
++		osRelease,
++		architecture,
++		cloudflaredVersion,
++		runtime.Version(),
++		runtime.GOARCH,
++		disks,
++	)
++
++	return info, gerror
++}
++
++func collectMemoryInformation(ctx context.Context) (*MemoryInformation, string, error) {
++	// This function relies on the output of `cat /proc/meminfo` to retrieve
++	// memoryMax and  memoryCurrent.
++	// The expected output is in the format of `KEY VALUE UNIT`.
++	const (
++		memTotalPrefix     = "MemTotal"
++		memAvailablePrefix = "MemAvailable"
++	)
++
++	command := exec.CommandContext(ctx, "cat", "/proc/meminfo")
++
++	stdout, err := command.Output()
++	if err != nil {
++		return nil, "", fmt.Errorf("error retrieving output from command '%s': %w", command.String(), err)
++	}
++
++	output := string(stdout)
++
++	mapper := func(field string) (uint64, error) {
++		field = strings.TrimRight(field, " kB")
++
++		return strconv.ParseUint(field, 10, 64)
++	}
++
++	memoryInfo, err := ParseMemoryInformationFromKV(output, memTotalPrefix, memAvailablePrefix, mapper)
++	if err != nil {
++		return nil, output, err
++	}
++
++	// returning raw output in case other collected information
++	// resulted in errors
++	return memoryInfo, output, nil
++}
++
++func collectFileDescriptorInformation(ctx context.Context) (*FileDescriptorInformation, string, error) {
++	// Command retrieved from https://docs.kernel.org/admin-guide/sysctl/fs.html#file-max-file-nr.
++	// If the sysctl is not available the command with fail.
++	command := exec.CommandContext(ctx, "sysctl", "-n", "fs.file-nr")
++
++	stdout, err := command.Output()
++	if err != nil {
++		return nil, "", fmt.Errorf("error retrieving output from command '%s': %w", command.String(), err)
++	}
++
++	output := string(stdout)
++
++	fileDescriptorInfo, err := ParseSysctlFileDescriptorInformation(output)
++	if err != nil {
++		return nil, output, err
++	}
++
++	// returning raw output in case other collected information
++	// resulted in errors
++	return fileDescriptorInfo, output, nil
++}

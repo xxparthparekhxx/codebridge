@@ -1,0 +1,10 @@
+/zig-out/
+/.zig-cache/
+/data/
+.env
+*.log
+/.toolchain/
+/zig-pkg/
+/dist/
+/out/
+__pycache__/
