@@ -188,7 +188,11 @@ def run(tmp):
 
         # Background jobs
         job = re.search(r"job (\w{8})", sh("echo begin; sleep 2; echo finished", background=True)[0]).group(1)
-        text, _ = call("job_status", job_id=job)
+        for _ in range(15):
+            text, _ = call("job_status", job_id=job)
+            if "begin" in text:
+                break
+            time.sleep(0.1)
         check("job runs in the background", "still running" in text and "begin" in text, text)
         text, _ = call("job_status", job_id=job, wait_seconds=20)
         check("job finishes after its call ended", "exit code 0" in text and "finished" in text, text)

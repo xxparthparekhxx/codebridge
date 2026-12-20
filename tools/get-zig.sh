@@ -15,6 +15,6 @@ file=zig-$name-$version.$ext
 curl -fsSLO "https://ziglang.org/download/$version/$file"
 echo "$sum  $file" | { sha256sum -c - 2>/dev/null || shasum -a 256 -c -; }
 rm -rf .toolchain && mkdir .toolchain
-if [ $ext = zip ]; then unzip -q "$file" -d .toolchain; else tar -xf "$file" -C .toolchain; fi
+if [ $ext = zip ]; then "$SYSTEMROOT/System32/tar.exe" -xf "$file" -C .toolchain; else tar -xf "$file" -C .toolchain; fi
 mv ".toolchain/zig-$name-$version"/* .toolchain/
 rm "$file"

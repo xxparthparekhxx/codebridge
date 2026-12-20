@@ -17,7 +17,8 @@ pub fn build(b: *std.Build) void {
     relay_mod.addIncludePath(b.path("vendor/sqlite"));
     relay_mod.addCSourceFile(.{
         .file = b.path("vendor/sqlite/sqlite3.c"),
-        .flags = &.{ "-DSQLITE_THREADSAFE=1", "-DSQLITE_OMIT_LOAD_EXTENSION", "-DSQLITE_DQS=0", "-DSQLITE_DEFAULT_MEMSTATUS=0" },
+        // The "function" check reads the bytes just before a function, which OpenBSD doesn't allow: code there can only be run.
+        .flags = &.{ "-fno-sanitize=function", "-DSQLITE_THREADSAFE=1", "-DSQLITE_OMIT_LOAD_EXTENSION", "-DSQLITE_DQS=0", "-DSQLITE_DEFAULT_MEMSTATUS=0" },
     });
 
     const relay = b.addExecutable(.{ .name = "codebridge-relay", .root_module = relay_mod });
