@@ -186,8 +186,10 @@ const Call = struct {
         const st = try at.dir.statFile(io, at.name, .{ .follow_symlinks = false });
         if (st.kind == .directory) return error.IsDir;
         if (st.kind != .file) return c.fail("{s} is not a regular file.", .{rel});
-        const f = try at.dir.openFile(io, at.name, .{ .follow_symlinks = false });
+        var f = try at.dir.openFile(io, at.name, .{ .follow_symlinks = false });
         defer f.close(io);
+        // Zig 0.16 opens the file this way on Windows when it must not follow links, but forgets to say so.
+        if (platform.windows) f.flags.nonblocking = true;
         const buf = try c.a.alloc(u8, @intCast(@min(st.size, max)));
         return buf[0..try f.readPositionalAll(io, buf, 0)];
     }
