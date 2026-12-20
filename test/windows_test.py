@@ -5,13 +5,15 @@ import base64, hashlib, http.server, json, os, queue, re, struct, subprocess, sy
 import winpty
 
 CLI = os.path.abspath(sys.argv[1])
-passed = 0
+passed, failed = 0, []
 
 
 def check(what, ok, detail=""):
     global passed
     if not ok:
-        raise SystemExit(f"FAIL  {what}  {detail!r}")
+        failed.append(what)
+        print(f"FAIL  {what}  {detail!r}", flush=True)
+        return
     passed += 1
     print("ok ", what, flush=True)
 
@@ -124,6 +126,17 @@ def main(tmp):
     c.wait_for("Connected")
     Relay.up.wait(10)
     read = lambda p: call("read_files", files=[{"path": p}])
+    def ask(answer, tool="run_command", **args):
+        mark, got = len(c.text), []
+        t = threading.Thread(target=lambda: got.append(call(tool, **args)))
+        t.start()
+        while not got and "Allow it" not in c.text[mark:]:
+            time.sleep(0.05)
+        if not got:
+            c.p.write(answer)
+        t.join(90)
+        return got[0]
+
     text, err = call("project_info")
     check("project_info explains PowerShell", not err and "PowerShell" in text and "app.js" in text, text)
     check("read", "2| const b = 2;" in read("app.js")[0])
@@ -136,18 +149,14 @@ def main(tmp):
     check("nothing outside was touched", os.listdir(outside) == ["o.txt"] and open(proj + "\\.env").read() == "KEY=ENVSECRET")
     check("edit keeps line endings", not call("edit_files", files=[{"path": "app.js", "edits": [{"old_text": "a = 1;\nconst b = 2;", "new_text": "a = 5;\nconst b = 6;"}]}])[1] and open(proj + "\\app.js", "rb").read() == b"const a = 5;\r\nconst b = 6;\r\n")
     check("new file in new folders", not call("write_file", path="src/deep/é.txt", content="héllo")[1] and open(proj + "\\src\\deep\\é.txt", encoding="utf-8").read() == "héllo")
-    check("search", "src" in call("search_files", content="héllo")[0])
-    check("move", not call("move_path", source="src/deep/é.txt", destination="n.txt")[1])
-    check("delete", not call("delete_path", path="src", recursive=True)[1] and not os.path.exists(proj + "\\src"))
-
-    def ask(answer, **args):
-        mark, got = len(c.text), []
-        t = threading.Thread(target=lambda: got.append(call("run_command", **args)))
-        t.start()
-        c.wait_for("Allow it", mark)
-        c.p.write(answer)
-        t.join(90)
-        return got[0]
+    text, _ = call("search_files", content="héllo")
+    check("search", "src" in text, text)
+    text, err = call("search_files", name="*.txt")
+    check("search by name", "é.txt" in text and "o.txt" not in text, text)
+    text, err = call("move_path", source="src/deep/é.txt", destination="n.txt")
+    check("move", not err and os.path.exists(proj + "\\n.txt"), text)
+    text, err = ask("y\r\n", tool="delete_path", path="src", recursive=True)
+    check("delete", not err and not os.path.exists(proj + "\\src"), text)
 
     text, err = ask("n\r\n", command="echo HACKED > hacked.txt")
     check("no means no", err and "said no" in text and not os.path.exists(proj + "\\hacked.txt"), text)
@@ -173,5 +182,6 @@ def main(tmp):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
         main(os.path.realpath(d))
-    print(f"\n{passed} checks passed")
-    os._exit(0)
+    print(f"\n{passed} checks passed, {len(failed)} failed")
+    sys.stdout.flush()
+    os._exit(1 if failed else 0)

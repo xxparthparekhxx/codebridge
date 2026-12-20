@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Load test: N connected PCs, then as many tool calls as the relay can pass on. Usage: load_test.py RELAY [N] [SECONDS] [CALLS_AT_ONCE] [PC_DELAY]"""
-import asyncio, base64, hashlib, json, multiprocessing as mp, os, resource, socket, sqlite3, struct, subprocess, sys, tempfile, time
+import asyncio, base64, hashlib, json, multiprocessing as mp, os, random, resource, socket, sqlite3, struct, subprocess, sys, tempfile, time
 
 RELAY = os.path.abspath(sys.argv[1])
 N, SECS, AT_ONCE, DELAY = (t(sys.argv[i]) if len(sys.argv) > i else d for i, t, d in ((2, int, 10000), (3, int, 10), (4, int, 120), (5, float, 0)))
 CALLERS = 4
+SPLIT = "SPLIT" in os.environ  # send answers in small pieces
 PER_CALLER = AT_ONCE // CALLERS
 sha = lambda s: hashlib.sha256(s.encode()).hexdigest()
 HARD = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
@@ -26,6 +27,15 @@ async def dial(path):
             await asyncio.sleep(0.05)
 
 
+async def in_pieces(w, lock, frame):
+    """A real network delivers a message in pieces of any size."""
+    cuts = sorted({0, len(frame), *(random.choice((1, 2, 3, 4, 5, 7, 8, 9, random.randrange(1, len(frame)))) for _ in range(3))})
+    async with lock:
+        for a, b in zip(cuts, cuts[1:]):
+            w.write(frame[a:b])
+            await asyncio.sleep(random.choice((0, 0.001, 0.005)))
+
+
 def pcs(port, first, count, ready, stop):
     async def one(i, gate):
         async with gate:
@@ -34,6 +44,7 @@ def pcs(port, first, count, ready, stop):
             head = await r.readuntil(b"\r\n\r\n")
             assert b" 101 " in head, head
         ready.release()
+        lock = asyncio.Lock()
         try:
             while True:
                 _, b1 = await r.readexactly(2)
@@ -43,7 +54,9 @@ def pcs(port, first, count, ready, stop):
                 m = json.loads(await r.readexactly(n))
                 out = json.dumps({"id": m["id"], "text": f"{i}:" + "x" * 4000}).encode()
                 frame = b"\x81\xfe" + struct.pack(">H", len(out)) + b"\0\0\0\0" + out
-                if DELAY:
+                if SPLIT:
+                    asyncio.create_task(in_pieces(w, lock, frame))
+                elif DELAY:
                     asyncio.get_running_loop().call_later(DELAY, w.write, frame)
                 else:
                     w.write(frame)
