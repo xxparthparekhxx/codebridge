@@ -175,6 +175,7 @@ pub fn addRoutes(router: anytype) void {
     router.get("/style.css", styleCss, .{});
     router.get("/archivo.woff2", font, .{});
     router.get("/icon.svg", icon, .{});
+    router.get("/preview.png", preview, .{});
     router.get("/robots.txt", robots, .{});
     router.get("/healthz", healthz, .{});
     router.get("/signup", signupPage, .{});
@@ -236,15 +237,16 @@ const bottom =
     \\<p>Not connected to OpenAI, Anthropic or Google.</p><p><a href="/privacy">Privacy</a> &nbsp; <a href="/help">Help</a> &nbsp; <a href="https://github.com/xxparthparekhxx/codebridge">GitHub</a></p></div></footer>
 ;
 
-fn write(req: *Req, res: *Res, title: []const u8, body: []const u8) !void {
+fn write(public_url: []const u8, req: *Req, res: *Res, title: []const u8, body: []const u8) !void {
     res.content_type = .HTML;
     res.body = try std.fmt.allocPrint(req.arena,
         \\<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         \\<title>{s}</title><meta name="description" content="Connect ChatGPT, Claude or Gemini to a project folder on your computer, for free.">
         \\<meta property="og:title" content="{s}"><meta property="og:description" content="Connect ChatGPT, Claude or Gemini to a project folder on your computer, for free.">
+        \\<meta property="og:image" content="{s}/preview.png"><meta name="twitter:card" content="summary_large_image">
         \\<link rel="icon" href="/icon.svg"><link rel="preload" href="/archivo.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/style.css?{s}"></head>
         \\<body>{s}{s}{s}</body></html>
-    , .{ title, title, style_version, top, body, bottom });
+    , .{ title, title, public_url, style_version, top, body, bottom });
 }
 
 const style_version = blk: {
@@ -253,8 +255,8 @@ const style_version = blk: {
 };
 
 /// Account pages: one narrow column.
-fn page(req: *Req, res: *Res, title: []const u8, body: []const u8) !void {
-    try write(req, res, try std.fmt.allocPrint(req.arena, "{s} - Codebridge", .{title}), try std.fmt.allocPrint(req.arena, "<main class=\"narrow\"><h1>{s}</h1>{s}</main>", .{ title, body }));
+fn page(app: *App, req: *Req, res: *Res, title: []const u8, body: []const u8) !void {
+    try write(app.public_url, req, res, try std.fmt.allocPrint(req.arena, "{s} - Codebridge", .{title}), try std.fmt.allocPrint(req.arena, "<main class=\"narrow\"><h1>{s}</h1>{s}</main>", .{ title, body }));
 }
 
 fn redirect(res: *Res, to: []const u8) void {
@@ -275,15 +277,15 @@ fn goLogin(req: *Req, res: *Res) !void {
 }
 
 fn home(app: *App, req: *Req, res: *Res) !void {
-    try write(req, res, "Codebridge: let your free AI chat work on your code", app.site.home);
+    try write(app.public_url, req, res, "Codebridge: let your free AI chat work on your code", app.site.home);
 }
 
 fn help(app: *App, req: *Req, res: *Res) !void {
-    try write(req, res, "Help - Codebridge", app.site.help);
+    try write(app.public_url, req, res, "Help - Codebridge", app.site.help);
 }
 
 fn privacy(app: *App, req: *Req, res: *Res) !void {
-    try write(req, res, "Privacy - Codebridge", app.site.privacy);
+    try write(app.public_url, req, res, "Privacy - Codebridge", app.site.privacy);
 }
 
 fn installSh(app: *App, _: *Req, res: *Res) !void {
@@ -314,6 +316,13 @@ fn font(_: *App, _: *Req, res: *Res) !void {
     res.body = @embedFile("site/archivo.woff2");
 }
 
+/// The picture that sites show beside a link to this one.
+fn preview(_: *App, _: *Req, res: *Res) !void {
+    keep(res);
+    res.content_type = .PNG;
+    res.body = @embedFile("site/preview.png");
+}
+
 fn icon(_: *App, _: *Req, res: *Res) !void {
     keep(res);
     res.content_type = .SVG;
@@ -332,7 +341,7 @@ fn healthz(_: *App, _: *Req, res: *Res) !void {
 }
 
 fn signupForm(app: *App, req: *Req, res: *Res, next: []const u8, err: []const u8) !void {
-    try page(req, res, "Create an account", try std.fmt.allocPrint(req.arena,
+    try page(app, req, res, "Create an account", try std.fmt.allocPrint(req.arena,
         \\<p class="err">{s}</p><form method="post" action="/signup"><input type="hidden" name="next" value="{s}">
         \\{s}<label>Username<input name="username" required maxlength="32" autocomplete="username"></label>
         \\<label>Password (at least 10 characters)<input type="password" name="password" required minlength="10" autocomplete="new-password"></label>
@@ -386,7 +395,7 @@ fn validUsername(s: []const u8) bool {
 }
 
 fn loginForm(req: *Req, res: *Res, next: []const u8, err: []const u8) !void {
-    try page(req, res, "Sign in", try std.fmt.allocPrint(req.arena,
+    try page(app, req, res, "Sign in", try std.fmt.allocPrint(req.arena,
         \\<p class="err">{s}</p><form method="post" action="/login"><input type="hidden" name="next" value="{s}">
         \\<label>Username<input name="username" required autocomplete="username"></label>
         \\<label>Password<input type="password" name="password" required autocomplete="current-password"></label>
@@ -455,7 +464,7 @@ fn account(app: *App, req: *Req, res: *Res) !void {
         \\<label>Password<input type="password" name="password" required autocomplete="current-password"></label>
         \\<button>Delete my account</button></form></details>
     );
-    try page(req, res, "Your account", out.items);
+    try page(app, req, res, "Your account", out.items);
 }
 
 fn removeDevice(app: *App, req: *Req, res: *Res) !void {
@@ -478,17 +487,17 @@ fn removeApp(app: *App, req: *Req, res: *Res) !void {
 fn deleteAccount(app: *App, req: *Req, res: *Res) !void {
     if (!app.sameOrigin(req, res)) return;
     const user = try app.currentUser(req) orelse return goLogin(req, res);
-    if (!app.limiter.allow("login-user", user.id, 10, 900)) return page(req, res, "Try again later", "<p>Too many attempts. Try again in 15 minutes.</p>");
+    if (!app.limiter.allow("login-user", user.id, 10, 900)) return page(app, req, res, "Try again later", "<p>Too many attempts. Try again in 15 minutes.</p>");
     const password = (try req.formData()).get("password") orelse "";
     const Row = struct { password: []const u8 };
     const row = try app.db.one(Row, req.arena, "SELECT password FROM users WHERE id = ?", .{user.id}) orelse return redirect(res, "/");
     if (password.len > 200 or !try app.passwordMatches(password, row.password))
-        return page(req, res, "Wrong password", "<p>Nothing was deleted. <a href=\"/account\">Go back</a></p>");
+        return page(app, req, res, "Wrong password", "<p>Nothing was deleted. <a href=\"/account\">Go back</a></p>");
     _ = try app.db.exec("DELETE FROM oauth_codes WHERE user_id = ?", .{user.id});
     _ = try app.db.exec("DELETE FROM device_codes WHERE user_id = ?", .{user.id});
     _ = try app.db.exec("DELETE FROM users WHERE id = ?", .{user.id}); // the rest goes with it
     app.hub.disconnect(user.id, null);
-    try page(req, res, "Account deleted", "<p>Your account is gone. Thanks for trying Codebridge.</p>");
+    try page(app, req, res, "Account deleted", "<p>Your account is gone. Thanks for trying Codebridge.</p>");
 }
 
 // ---------------------------------------------------------------- linking a PC
@@ -538,7 +547,7 @@ fn devicePage(app: *App, req: *Req, res: *Res) !void {
 }
 
 fn deviceForm(req: *Req, res: *Res, code: []const u8, err: []const u8) !void {
-    try page(req, res, "Link this computer?", try std.fmt.allocPrint(req.arena,
+    try page(app, req, res, "Link this computer?", try std.fmt.allocPrint(req.arena,
         \\<p>Check that this code matches the one in your terminal. Only continue if you just ran <code>codebridge login</code> yourself.</p>
         \\<p class="err">{s}</p><form method="post" action="/device"><label>Code<input name="code" value="{s}" required autocomplete="off"></label>
         \\<button class="main">Link computer</button></form>
@@ -556,7 +565,7 @@ fn approveDevice(app: *App, req: *Req, res: *Res) !void {
     if (have >= max_devices) return deviceForm(req, res, code, "You've reached the limit of 10 computers. Remove one first.");
     if (try app.db.exec("UPDATE device_codes SET user_id = ? WHERE user_code = ? AND user_id IS NULL AND expires > ?", .{ user.id, code, util.now(app.io) }) != 1)
         return deviceForm(req, res, code, "That code isn't valid or has expired.");
-    try page(req, res, "Computer linked", "<p>You can close this page and go back to your terminal.</p><p><a href=\"/account\">Go to your account</a></p>");
+    try page(app, req, res, "Computer linked", "<p>You can close this page and go back to your terminal.</p><p><a href=\"/account\">Go to your account</a></p>");
 }
 
 fn bearer(req: *Req) ?[]const u8 {
@@ -683,7 +692,7 @@ fn checkAuthRequest(app: *App, req: *Req, res: *Res, p: anytype) !?AuthRequest {
     const a = req.arena;
     const client = try findClient(app, a, p.get("client_id") orelse "") orelse {
         res.status = 400;
-        try page(req, res, "Can't connect", "<p>This chat app isn't registered here. Remove the connector in your chat app and add it again.</p>");
+        try page(app, req, res, "Can't connect", "<p>This chat app isn't registered here. Remove the connector in your chat app and add it again.</p>");
         return null;
     };
     const uri = p.get("redirect_uri") orelse "";
@@ -694,7 +703,7 @@ fn checkAuthRequest(app: *App, req: *Req, res: *Res, p: anytype) !?AuthRequest {
     };
     if (!known) {
         res.status = 400;
-        try page(req, res, "Can't connect", "<p>The address this chat app wants to return to doesn't match the one it registered.</p>");
+        try page(app, req, res, "Can't connect", "<p>The address this chat app wants to return to doesn't match the one it registered.</p>");
         return null;
     }
     const state = p.get("state");
@@ -742,7 +751,7 @@ fn authorizePage(app: *App, req: *Req, res: *Res) !void {
     for ([_][]const u8{ "client_id", "redirect_uri", "response_type", "code_challenge", "code_challenge_method", "state", "resource" }) |k|
         if (q.get(k)) |v| try out.print(a, "<input type=\"hidden\" name=\"{s}\" value=\"{s}\">", .{ k, try esc(a, v) });
     try out.appendSlice(a, "<button class=\"main\" name=\"action\" value=\"allow\">Allow</button> <button name=\"action\" value=\"deny\">Cancel</button></form>");
-    try page(req, res, "Connect this chat app?", out.items);
+    try page(app, req, res, "Connect this chat app?", out.items);
 }
 
 fn authorize(app: *App, req: *Req, res: *Res) !void {

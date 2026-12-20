@@ -147,7 +147,7 @@ pub fn shell(arena: Allocator, io: Io, script_dir: []const u8, id: []const u8, c
     // From a file, so that no quoting rules get in between. The mark at the start makes it UTF-8.
     const file = try std.fmt.allocPrint(arena, "{s}\\{s}.ps1", .{ script_dir, id });
     try Io.Dir.cwd().writeFile(io, .{ .sub_path = file, .data = try std.fmt.allocPrint(arena,
-        "\xEF\xBB\xBF$ProgressPreference='SilentlyContinue'\r\n[Console]::OutputEncoding=[Text.Encoding]::UTF8\r\n$global:LASTEXITCODE=$null\r\n. {{\r\n{s}\r\n}}\r\n$ok=$?\r\nif ($LASTEXITCODE -ne $null) {{ exit $LASTEXITCODE }}\r\nif (-not $ok) {{ exit 1 }}\r\nexit 0\r\n", .{command}) });
+        "\xEF\xBB\xBF$ProgressPreference='SilentlyContinue'\r\n[Console]::OutputEncoding=[Text.Encoding]::UTF8\r\n$global:LASTEXITCODE=$null\r\n. {{\r\n{s}\r\n$global:CodebridgeOk=$?\r\n}}\r\nif ($LASTEXITCODE -ne $null) {{ exit $LASTEXITCODE }}\r\nif (-not $CodebridgeOk) {{ exit 1 }}\r\nexit 0\r\n", .{command}) });
     return arena.dupe([]const u8, &.{ "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file });
 }
 

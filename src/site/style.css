@@ -28,7 +28,7 @@ header.top a{padding:4px 0}
 .hero{padding-top:34px}
 .bridge{position:relative;margin-top:8px;overflow:hidden}
 .bridge .wrap{display:grid;grid-template-columns:1fr 1fr;gap:17%;padding-top:150px;padding-bottom:46px}
-.span{position:absolute;left:50%;top:0;width:1600px;height:100%;transform:translateX(-50%)}
+.span{position:absolute;left:50%;top:0;width:2400px;height:600px;transform:translateX(-50%)}
 .span path{fill:none;stroke:var(--cable);stroke-width:6;stroke-linecap:round}
 .span line{stroke:var(--cable);stroke-width:2}.span .tower{stroke:var(--steel);stroke-width:12}
 .deck{height:16px;background:var(--steel);position:relative}
@@ -39,7 +39,7 @@ header.top a{padding:4px 0}
 .chat .did{color:var(--soft);font-size:14px;border-left:3px solid var(--cable);padding-left:10px}
 .term{background:var(--deck);color:#cfe0db;border:2px solid var(--steel);white-space:pre-wrap;overflow-wrap:anywhere}
 .term b{color:#fff;font-weight:600}.term i{color:var(--cable);font-style:normal}
-@media (prefers-reduced-motion:no-preference){.span path{stroke-dasharray:1900;animation:hang 1.3s ease-out both}.span line:not(.tower){animation:drop .5s 1s ease-out both}@keyframes hang{from{stroke-dashoffset:1900}}@keyframes drop{from{opacity:0}}}
+@media (prefers-reduced-motion:no-preference){.span path{stroke-dasharray:2800;animation:hang 1.3s ease-out both}.span line:not(.tower){animation:drop .5s 1s ease-out both}@keyframes hang{from{stroke-dashoffset:2800}}@keyframes drop{from{opacity:0}}}
 
 section.wrap{padding-top:80px}
 .steps{list-style:none;counter-reset:s;padding:0;margin:30px 0 0;max-width:none;display:grid;gap:34px}
@@ -65,4 +65,4 @@ details{margin-top:34px}summary{cursor:pointer;color:var(--soft)}
 .bridge .wrap{grid-template-columns:1fr;gap:58px;padding-top:20px}
 .span{display:none}.screen{min-height:0}
 .term::before{content:"";position:absolute;left:50%;top:-60px;width:6px;height:60px;background:var(--cable)}
-section.wrap{padding-top:56px}pre{white-space:pre-wrap;overflow-wrap:anywhere}.steps>li{grid-template-columns:44px minmax(0,1fr)}.steps>li::before{font-size:32px}}
+section.wrap{padding-top:56px}pre{white-space:pre-wrap}pre code{overflow-wrap:anywhere}.steps>li{grid-template-columns:44px minmax(0,1fr)}.steps>li::before{font-size:32px}}
