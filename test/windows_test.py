@@ -40,7 +40,10 @@ class Relay(http.server.BaseHTTPRequestHandler):
         Relay.pc = self
         Relay.up.set()
         while True:
-            h = self.rfile.read(2)
+            try:
+                h = self.rfile.read(2)
+            except OSError:
+                break
             if len(h) < 2:
                 break
             n = h[1] & 127
@@ -65,7 +68,10 @@ def call(tool, **args):
     data = json.dumps({"id": i, "tool": tool, "args": args}).encode()
     head = bytes([0x81, len(data)]) if len(data) < 126 else b"\x81\x7e" + struct.pack(">H", len(data))
     Relay.pc.connection.sendall(head + data)
-    m = q.get(timeout=60)
+    try:
+        m = q.get(timeout=60)
+    except queue.Empty:
+        raise SystemExit(f"FAIL  no answer to {tool} {args}. The console shows:\n" + re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "", Console.last.text)[-5000:])
     return m["text"], m["is_error"]
 
 
@@ -73,6 +79,7 @@ class Console:
     def __init__(self, args, env):
         self.p = winpty.PtyProcess.spawn([CLI, *args], env=env, dimensions=(50, 200))
         self.text = ""
+        Console.last = self
         threading.Thread(target=self.pump, daemon=True).start()
 
     def pump(self):

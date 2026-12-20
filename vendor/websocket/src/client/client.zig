@@ -646,7 +646,7 @@ pub const Stream = struct {
                 // >0 only once that buffer holds plaintext. A single stream()
                 // will often (typically?) returns 0 without yielding a plaintext
                 // message. We have to loop until we get a visible message..
-                if (tls_client.client.reader.bufferedLen() == 0 and !try self.pollReadable()) {
+                if (tls_client.client.reader.bufferedLen() == 0 and !tls_client.hasRecord() and !try self.pollReadable()) {
                     return error.WouldBlock;
                 }
                 const n = try tls_client.client.reader.stream(&w, .limited(buf.len));
@@ -744,6 +744,13 @@ const TLSClient = struct {
     stream_writer: Io.net.Stream.Writer,
     stream_reader: Io.net.Stream.Reader,
     arena: std.heap.ArenaAllocator,
+
+    /// Codebridge patch: several TLS records can arrive in one read. A whole one that is already here must be
+    /// handled before waiting for the socket, which may stay silent.
+    fn hasRecord(self: *TLSClient) bool {
+        const b = self.stream_reader.interface.buffered();
+        return b.len >= std.crypto.tls.record_header_len and b.len >= std.crypto.tls.record_header_len + @as(usize, std.mem.readInt(u16, b[3..5], .big));
+    }
 
     fn init(io: Io, allocator: Allocator, stream: Io.net.Stream, config: *const Client.Config) !*TLSClient {
         var arena = std.heap.ArenaAllocator.init(allocator);

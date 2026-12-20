@@ -54,7 +54,7 @@ test/run.sh                  # all tests (Linux and macOS, needs Python 3)
 
 `test/load_test.py` measures a relay. On a desktop PC, with 30,000 connected computers and 5,000 calls in progress, the relay used about 350 MB of memory and got every answer right.
 
-`vendor/httpz` and `vendor/websocket` are [http.zig](https://github.com/karlseguin/http.zig) and [websocket.zig](https://github.com/karlseguin/websocket.zig) with a few fixes, marked "Codebridge patch". One stops closed WebSockets from using up the connection limit. Others stop crashes on Windows.
+`vendor/httpz` and `vendor/websocket` are [http.zig](https://github.com/karlseguin/http.zig) and [websocket.zig](https://github.com/karlseguin/websocket.zig) with a few fixes, marked "Codebridge patch". One stops closed WebSockets from using up the connection limit. Others fix encrypted connections that hung and crashes on Windows.
 
 ## Report a problem
 
