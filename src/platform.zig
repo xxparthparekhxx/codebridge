@@ -119,6 +119,7 @@ pub fn oddName(path: []const u8) bool {
     if (!windows) return false;
     var it = std.mem.tokenizeAny(u8, path, "/\\");
     while (it.next()) |part| {
+        if (std.mem.eql(u8, part, ".")) continue; // the project folder itself
         if (std.mem.indexOfAny(u8, part, ":*?\"<>|") != null) return true;
         if (part[part.len - 1] == '.' or part[part.len - 1] == ' ') return true;
         if (std.mem.indexOfScalar(u8, part, '~')) |i| if (i + 1 < part.len and std.ascii.isDigit(part[i + 1])) return true;
