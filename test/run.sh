@@ -1,9 +1,8 @@
 #!/bin/sh
 # Builds everything, then runs the unit tests and both end-to-end tests.
 cd "$(dirname "$0")/.." || exit 1
-[ "$(uname -s)" = Linux ] && target="-Dtarget=$(uname -m)-linux-musl" || target=""
 out=$(mktemp -d) && trap 'rm -rf "$out"' EXIT
-if ! nice -n 15 .toolchain/zig build install test -j6 $target --summary failures >"$out/build" 2>&1; then
+if ! nice -n 15 .toolchain/zig build install test -j6 --summary failures >"$out/build" 2>&1; then
     grep -vE '^failed command|^\.zig-cache|^error: the following' "$out/build" | head -120
     echo "BUILD OR UNIT TESTS FAILED"; exit 1
 fi

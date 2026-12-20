@@ -1,7 +1,9 @@
 const std = @import("std");
 
 pub fn build(b: *std.Build) void {
-    const target = b.standardTargetOptions(.{});
+    // On Linux, the C library that comes with Zig: the programs then run on any distribution.
+    const linux = @import("builtin").os.tag == .linux;
+    const target = b.standardTargetOptions(.{ .default_target = if (linux) .{ .abi = .musl } else .{} });
     const optimize = b.standardOptimizeOption(.{});
     const strip = b.option(bool, "strip", "Leave out debug information");
     const httpz = b.dependency("httpz", .{ .target = target, .optimize = optimize }).module("httpz");

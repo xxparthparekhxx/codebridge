@@ -394,7 +394,7 @@ fn validUsername(s: []const u8) bool {
     return true;
 }
 
-fn loginForm(req: *Req, res: *Res, next: []const u8, err: []const u8) !void {
+fn loginForm(app: *App, req: *Req, res: *Res, next: []const u8, err: []const u8) !void {
     try page(app, req, res, "Sign in", try std.fmt.allocPrint(req.arena,
         \\<p class="err">{s}</p><form method="post" action="/login"><input type="hidden" name="next" value="{s}">
         \\<label>Username<input name="username" required autocomplete="username"></label>
@@ -403,8 +403,8 @@ fn loginForm(req: *Req, res: *Res, next: []const u8, err: []const u8) !void {
     , .{ err, try esc(req.arena, next), try urlEncode(req.arena, next) }));
 }
 
-fn loginPage(_: *App, req: *Req, res: *Res) !void {
-    try loginForm(req, res, safeNext((try req.query()).get("next")), "");
+fn loginPage(app: *App, req: *Req, res: *Res) !void {
+    try loginForm(app, req, res, safeNext((try req.query()).get("next")), "");
 }
 
 fn login(app: *App, req: *Req, res: *Res) !void {
@@ -415,13 +415,13 @@ fn login(app: *App, req: *Req, res: *Res) !void {
     const password = f.get("password") orelse "";
     const lower = try std.ascii.allocLowerString(req.arena, username[0..@min(username.len, 32)]);
     if (!app.limiter.allow("login-ip", app.clientIp(req), 30, 900) or !app.limiter.allow("login-user", lower, 10, 900))
-        return loginForm(req, res, next, "Too many attempts. Try again in 15 minutes.");
+        return loginForm(app, req, res, next, "Too many attempts. Try again in 15 minutes.");
 
     const Row = struct { id: []const u8, password: []const u8, blocked: bool };
     const row = try app.db.one(Row, req.arena, "SELECT id, password, blocked FROM users WHERE username = ?", .{username});
     const matches = password.len <= 200 and try app.passwordMatches(password, if (row) |r| r.password else app.dummy_hash);
-    if (row == null or !matches) return loginForm(req, res, next, "Wrong username or password.");
-    if (row.?.blocked) return loginForm(req, res, next, "This account is blocked.");
+    if (row == null or !matches) return loginForm(app, req, res, next, "Wrong username or password.");
+    if (row.?.blocked) return loginForm(app, req, res, next, "This account is blocked.");
     try app.startSession(req, res, row.?.id);
     redirect(res, next);
 }
@@ -543,10 +543,10 @@ fn apiError(res: *Res, status: u16, message: []const u8) !void {
 
 fn devicePage(app: *App, req: *Req, res: *Res) !void {
     if (try app.currentUser(req) == null) return goLogin(req, res);
-    try deviceForm(req, res, (try req.query()).get("code") orelse "", "");
+    try deviceForm(app, req, res, (try req.query()).get("code") orelse "", "");
 }
 
-fn deviceForm(req: *Req, res: *Res, code: []const u8, err: []const u8) !void {
+fn deviceForm(app: *App, req: *Req, res: *Res, code: []const u8, err: []const u8) !void {
     try page(app, req, res, "Link this computer?", try std.fmt.allocPrint(req.arena,
         \\<p>Check that this code matches the one in your terminal. Only continue if you just ran <code>codebridge login</code> yourself.</p>
         \\<p class="err">{s}</p><form method="post" action="/device"><label>Code<input name="code" value="{s}" required autocomplete="off"></label>
@@ -559,12 +559,12 @@ fn approveDevice(app: *App, req: *Req, res: *Res) !void {
     const user = try app.currentUser(req) orelse return goLogin(req, res);
     const typed = (try req.formData()).get("code") orelse "";
     const code = try std.ascii.allocUpperString(req.arena, std.mem.trim(u8, typed, " "));
-    if (!app.limiter.allow("device-approve", user.id, 10, 600)) return deviceForm(req, res, "", "Too many attempts. Try again in 10 minutes.");
+    if (!app.limiter.allow("device-approve", user.id, 10, 600)) return deviceForm(app, req, res, "", "Too many attempts. Try again in 10 minutes.");
     const Count = struct { n: i64 };
     const have = (try app.db.one(Count, req.arena, "SELECT count(*) FROM devices WHERE user_id = ?", .{user.id})).?.n;
-    if (have >= max_devices) return deviceForm(req, res, code, "You've reached the limit of 10 computers. Remove one first.");
+    if (have >= max_devices) return deviceForm(app, req, res, code, "You've reached the limit of 10 computers. Remove one first.");
     if (try app.db.exec("UPDATE device_codes SET user_id = ? WHERE user_code = ? AND user_id IS NULL AND expires > ?", .{ user.id, code, util.now(app.io) }) != 1)
-        return deviceForm(req, res, code, "That code isn't valid or has expired.");
+        return deviceForm(app, req, res, code, "That code isn't valid or has expired.");
     try page(app, req, res, "Computer linked", "<p>You can close this page and go back to your terminal.</p><p><a href=\"/account\">Go to your account</a></p>");
 }
 
