@@ -146,6 +146,42 @@ def run(tmp):
         check("delete keeps a copy", not call("delete_path", path="src", recursive=True)[1] and not os.path.exists(proj + "/src") and subprocess.run(["grep", "-rl", "hi", home + "/.local/share/codebridge/backups"], capture_output=True).stdout)
         check("deleting a link leaves its target", not call("delete_path", path="o-link")[1] and os.path.exists(outside + "/o.txt"))
 
+        # Todos
+        text, err = call("next_todo")
+        check("no todos board yet", not err and "no open todos" in text, text)
+        board = proj + "/todos"
+        os.makedirs(board + "/open")
+        put(board + "/open/20261225-100000-first.md", "# First\n\nDo the first thing.\n\n## Result\n\n_Write here._\n")
+        put(board + "/open/20261225-090000-older.md", "# Older\n\nDo the older thing.\n\n## Result\n\n_Write here._\n")
+        put(board + "/open/notes.txt", "not a task")
+        os.symlink(outside + "/o.txt", board + "/open/20261225-080000-link.md")
+        check("project_info mentions open todos", "2 open tasks" in call("project_info")[0])
+        text, err = call("next_todo")
+        check("oldest todo first, without its result section", not err and "Todo 20261225-090000-older is yours" in text and "Do the older thing." in text and "Write here" not in text and "OUTSIDE" not in text, text)
+        check("taking a todo moves it to doing", os.path.exists(board + "/doing/20261225-090000-older.md") and not os.path.exists(board + "/open/20261225-090000-older.md"))
+        check("can't finish a todo nobody took", "hasn't been taken" in call("finish_todo", id="20261225-100000-first", result="x")[0])
+        check("can't finish with an empty result", call("finish_todo", id="20261225-090000-older", result=" \n")[1])
+        for bad in ("../../app", "a/b", ".hidden", ""):
+            check(f"todo id {bad!r} refused", call("finish_todo", id=bad, result="x")[1])
+        text, err = call("finish_todo", id="20261225-090000-older", result="Did the older thing.")
+        done = board + "/done/20261225-090000-older.md"
+        check("finishing writes the result and moves it to done", not err and os.path.exists(done) and open(done).read() == "# Older\n\nDo the older thing.\n\n## Result\n\nDid the older thing.\n", text)
+        check("can't finish twice", "already in todos/done" in call("finish_todo", id="20261225-090000-older.md", result="again")[0])
+        put(board + "/open/20261225-110000-second.md", "# Second\n\nDo it.\n")
+        got = []
+        ts = [threading.Thread(target=lambda: got.append(call("next_todo")[0])) for _ in range(4)]
+        [x.start() for x in ts], [x.join() for x in ts]
+        ids = sorted(m.group(1) for m in (re.search(r"Todo (\S+) is yours", g) for g in got) if m)
+        check("chats asking at once never get the same todo", ids == ["20261225-100000-first", "20261225-110000-second"] and sum("no open todos" in g for g in got) == 2, got)
+        text, err = call("finish_todo", id="20261225-110000-second", result="Couldn't: no access.", status="failed")
+        check("a failed todo goes to failed", not err and open(board + "/failed/20261225-110000-second.md").read() == "# Second\n\nDo it.\n\n## Result\n\nCouldn't: no access.\n", text)
+        t0 = time.time()
+        threading.Timer(1.5, lambda: put(board + "/open/20261225-120000-late.md", "# Late\n\nLate task.\n")).start()
+        text, err = call("next_todo", wait_seconds=10)
+        check("next_todo waits for a new task", "Todo 20261225-120000-late is yours" in text and 1 < time.time() - t0 < 9, text)
+        check("links on the board are left alone", os.path.islink(board + "/open/20261225-080000-link.md") and open(outside + "/o.txt").read() == "OUTSIDE")
+        subprocess.run(["rm", "-rf", board])
+
         # Commands
         check("commands can use the network", "reached" in sh(f"curl -s -m 5 {R.BASE}/healthz >/dev/null && echo reached || echo blocked")[0])
         text, err = sh("echo hello; pwd; exit 3")

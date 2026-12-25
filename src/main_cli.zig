@@ -179,7 +179,7 @@ const Link = struct {
 /// One line for the user's terminal showing what the chat is touching.
 fn summary(a: Allocator, args: std.json.Value) ![]const u8 {
     if (args != .object) return "";
-    for ([_][]const u8{ "command", "path", "source", "job_id", "content", "name" }) |k|
+    for ([_][]const u8{ "command", "path", "source", "job_id", "id", "content", "name" }) |k|
         if (args.object.get(k)) |v| if (v == .string) return terminal.clean(a, v.string, 160);
     const files = args.object.get("files") orelse return "";
     if (files != .array) return "";

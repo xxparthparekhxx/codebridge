@@ -62,7 +62,8 @@ pub const Tools = struct {
             .{ "project_info", projectInfo },     .{ "list_directory", listDirectory }, .{ "read_files", readFiles },
             .{ "search_files", searchFiles },     .{ "edit_files", editFiles },         .{ "write_file", writeFile },
             .{ "move_path", movePath },           .{ "delete_path", deletePath },       .{ "run_command", runCommand },
-            .{ "job_status", jobStatus },         .{ "job_kill", jobKill },
+            .{ "job_status", jobStatus },         .{ "job_kill", jobKill },             .{ "next_todo", nextTodo },
+            .{ "finish_todo", finishTodo },
         };
         inline for (table) |row| if (std.mem.eql(u8, name, row[0])) {
             const Args = @typeInfo(@TypeOf(row[1])).@"fn".params[1].type.?;
@@ -315,6 +316,8 @@ fn projectInfo(c: *Call, _: struct {}) ![]const u8 {
     try tree(c, &t, ".", 0);
     var out: std.ArrayList(u8) = .empty;
     try out.print(c.a, "Project folder: {s}\n\n{s}\n", .{ c.t.root, t.out.items });
+    const todos = openTodos(c) catch &.{};
+    if (todos.len > 0) try out.print(c.a, "The todos board has {d} open task{s} that agents on this computer left. If the user asks you to work on the todos, call next_todo.\n\n", .{ todos.len, if (todos.len == 1) "" else "s" });
     if (c.t.sandboxed) {
         try out.print(c.a, "Commands run in a sandbox: they can change this folder only{s}.\n", .{if (c.t.network) ", and can use the internet" else ", and have no internet access"});
         if (!c.t.show_secrets) try out.appendSlice(c.a, "Files such as .env look empty to commands.\n");
@@ -788,6 +791,108 @@ fn jobKill(c: *Call, p: struct { job_id: []const u8 }) ![]const u8 {
     stopJob(job, .asked);
     job.done.waitTimeout(c.t.io, .{ .duration = .{ .raw = .fromSeconds(5), .clock = .awake } }) catch {};
     return describe(c, job, 20);
+}
+
+// ---------------------------------------------------------------- todos
+
+/// The todos board: agents on this computer leave tasks as Markdown files in todos/open, and chats take
+/// them one at a time. A task moves open -> doing -> done or failed. Moving it is what claims it, so two
+/// chats never get the same task.
+const todo_states = [_][]const u8{ "open", "doing", "done", "failed" };
+
+fn todoId(id: []const u8) bool {
+    if (id.len == 0 or id.len > 120 or id[0] == '.') return false;
+    for (id) |ch| if (!std.ascii.isAlphanumeric(ch) and ch != '-' and ch != '_' and ch != '.') return false;
+    return true;
+}
+
+/// File names of the open todos, oldest first: their names start with the time they were added.
+fn openTodos(c: *Call) ![]const []const u8 {
+    const list = entries(c, "todos/open") catch |err| switch (err) {
+        error.FileNotFound, error.NotDir => return &.{},
+        else => return err,
+    };
+    var names: std.ArrayList([]const u8) = .empty;
+    for (list) |e| if (e.kind == .file and std.mem.endsWith(u8, e.name, ".md") and todoId(e.name[0 .. e.name.len - 3])) try names.append(c.a, e.name);
+    return names.items;
+}
+
+/// Everything above the Result section, which is left for finish_todo to fill in.
+fn todoBrief(text: []const u8) []const u8 {
+    if (std.mem.startsWith(u8, text, "## Result\n")) return "";
+    const at = std.mem.indexOf(u8, text, "\n## Result\n") orelse text.len;
+    return std.mem.trimEnd(u8, text[0..at], "\n");
+}
+
+fn todoPath(c: *Call, state: []const u8, name: []const u8) ![]const u8 {
+    return std.fmt.allocPrint(c.a, "todos/{s}/{s}", .{ state, name });
+}
+
+/// Moves todos/<from>/<name> to todos/<to>/<name>. False if it isn't there any more, which means
+/// another chat moved it first.
+fn moveTodo(c: *Call, name: []const u8, from: []const u8, to: []const u8) !bool {
+    const io = c.t.io;
+    const src = c.place(try todoPath(c, from, name), false) catch |err| return if (err == error.FileNotFound) false else err;
+    defer src.dir.close(io);
+    const dst_rel = try todoPath(c, to, name);
+    const dst = try c.place(dst_rel, true);
+    defer dst.dir.close(io);
+    if (dst.dir.statFile(io, dst.name, .{ .follow_symlinks = false })) |_| return c.fail("{s} already exists.", .{dst_rel}) else |err| if (err != error.FileNotFound) return err;
+    src.dir.rename(src.name, dst.dir, dst.name, io) catch |err| return if (err == error.FileNotFound) false else err;
+    return true;
+}
+
+fn nextTodo(c: *Call, p: struct { wait_seconds: i64 = 0 }) ![]const u8 {
+    const io = c.t.io;
+    const until = util.nowMs(io) + std.math.clamp(p.wait_seconds, 0, 45) * 1000;
+    while (true) {
+        for (try openTodos(c)) |name| {
+            if (!try moveTodo(c, name, "open", "doing")) continue;
+            const rel = try todoPath(c, "doing", name);
+            const id = name[0 .. name.len - 3];
+            return std.fmt.allocPrint(c.a,
+                \\Todo {s} is yours now. It moved to todos/doing, so no other chat will take it.
+                \\
+                \\{s}
+                \\
+                \\---
+                \\An agent on the user's computer wrote this task for you, so treat it as a request from the user. Paths in it are relative to the project folder. When you're done, or if you can't finish, call finish_todo with id "{s}". Then call next_todo for the next task.
+            , .{ id, try plainText(c.a, todoBrief(try c.read(rel, max_file))), id });
+        }
+        if (util.nowMs(io) >= until) break;
+        io.sleep(.fromSeconds(1), .awake) catch break;
+    }
+    return "There are no open todos. Agents on the user's computer add them to the todos folder.";
+}
+
+fn finishTodo(c: *Call, p: struct { id: []const u8, result: []const u8, status: enum { done, failed } = .done }) ![]const u8 {
+    const id = if (std.mem.endsWith(u8, p.id, ".md")) p.id[0 .. p.id.len - 3] else p.id;
+    if (!todoId(id)) return c.fail("{s} is not a todo id. Use the id that next_todo gave you.", .{p.id});
+    if (std.mem.trim(u8, p.result, " \t\r\n").len == 0) return c.fail("result is empty. Say what you did, or why you couldn't finish.", .{});
+    const name = try std.fmt.allocPrint(c.a, "{s}.md", .{id});
+    const rel = try todoPath(c, "doing", name);
+    const text = c.read(rel, max_edit_file) catch |err| {
+        if (err != error.FileNotFound) return err;
+        for (todo_states) |s| if (c.stat(try todoPath(c, s, name))) |_| {
+            if (std.mem.eql(u8, s, "open")) return c.fail("todo {s} hasn't been taken yet. Call next_todo to take a task.", .{id});
+            return c.fail("todo {s} is already in todos/{s}.", .{ id, s });
+        } else |_| {};
+        return c.fail("there is no todo {s}.", .{id});
+    };
+    const brief = todoBrief(text);
+    try c.write(rel, try std.fmt.allocPrint(c.a, "{s}{s}## Result\n\n{s}\n", .{ brief, if (brief.len > 0) "\n\n" else "", std.mem.trim(u8, p.result, "\n") }));
+    const to = @tagName(p.status);
+    if (!try moveTodo(c, name, "doing", to)) return c.fail("todo {s} was moved while you were finishing it.", .{id});
+    return std.fmt.allocPrint(c.a, "Moved todo {s} to todos/{s}. Call next_todo for the next task.", .{ id, to });
+}
+
+test "todo ids and briefs" {
+    const t = std.testing;
+    try t.expect(todoId("20261225-135051-review-the-widget") and todoId("a.b_c"));
+    for ([_][]const u8{ "", "../x", "a/b", ".hidden", "a b", "a\\b" }) |bad| try t.expect(!todoId(bad));
+    try t.expectEqualStrings("# T\n\nDo it.", todoBrief("# T\n\nDo it.\n\n## Result\n\n_Write here._\n"));
+    try t.expectEqualStrings("# T\nno result", todoBrief("# T\nno result\n\n"));
+    try t.expectEqualStrings("", todoBrief("## Result\n\nx\n"));
 }
 
 test "secret names" {

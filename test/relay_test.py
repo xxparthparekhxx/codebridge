@@ -254,7 +254,7 @@ def run(data, invites, env):
     # MCP
     init = rpc(a_tok, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}})[2]["result"]
     check("initialize", init["protocolVersion"] == "2025-06-18" and "tools" in init["capabilities"])
-    check("eleven tools listed", len(rpc(a_tok, "tools/list")[2]["result"]["tools"]) == 11)
+    check("thirteen tools listed", len(rpc(a_tok, "tools/list")[2]["result"]["tools"]) == 13)
     text, err = call(a_tok)
     check("no PC connected is explained", err and "codebridge start" in text)
 
